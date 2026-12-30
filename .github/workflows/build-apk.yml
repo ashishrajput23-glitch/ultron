@@ -4,41 +4,43 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     steps:
       - name: Get source code
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-      - name: Install aapt and prepare SDK paths
+      - name: Inspect build.sh and build tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y aapt zipalign apksigner
-          sudo mkdir -p /usr/lib/android-sdk/platforms/android-23
-          PLATFORM_JAR=$(find "$ANDROID_HOME/platforms" -name "android.jar" | head -n 1)
-          echo "Using android.jar: $PLATFORM_JAR"
-          sudo ln -sf "$PLATFORM_JAR" /usr/lib/android-sdk/platforms/android-23/android.jar
+          cat android/build.sh
+          ls -la "$ANDROID_HOME/build-tools/34.0.0"
 
-      - name: Run build.sh
+      - name: Run build.sh with SDK build-tools
         run: |
+          set -e
           cd android
           sed -i 's/\r$//' build.sh
           chmod +x build.sh
+          # Put SDK build-tools & platform-tools ahead of Ubuntu's older /usr/bin tools
+          export PATH="$ANDROID_HOME/build-tools/34.0.0:$ANDROID_HOME/platform-tools:$PATH"
           ./build.sh
+
+      - name: List generated APKs
+        run: find android -maxdepth 4 -name "*.apk" -ls
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ULTRON-APK
           path: android/**/*.apk
-          if-no-files-found: warn
+          if-no-files-found: error
