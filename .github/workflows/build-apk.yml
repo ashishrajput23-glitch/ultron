@@ -10,16 +10,18 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
-      - name: Run build.sh
+      - name: Inspect and run build.sh
         run: |
+          ls -la
+          ls -la android || true
           cd android
           chmod +x build.sh
           ./build.sh
@@ -29,3 +31,4 @@ jobs:
         with:
           name: ULTRON-APK
           path: android/**/*.apk
+          if-no-files-found: warn
