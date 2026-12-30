@@ -22,22 +22,52 @@ jobs:
           accept-android-sdk-licenses: true
           log-accepted-android-sdk-licenses: false
 
-      - name: Accept any remaining licenses & install aapt
+      - name: Prepare aapt, android.jar, and dalvik-exchange
         run: |
           set -e
           yes | sdkmanager --licenses >/dev/null || true
           sudo apt-get update
-          sudo apt-get install -y aapt zipalign apksigner
-          ls -la "$ANDROID_HOME/platforms"
-          JAR_SRC=$(find "$ANDROID_HOME/platforms" -name "android.jar" | head -n 1)
-          echo "Found JAR_SRC=$JAR_SRC"
-          test -f "$JAR_SRC"
-          sudo rm -rf /usr/lib/android-sdk/platforms/android-23
-          sudo mkdir -p /usr/lib/android-sdk/platforms/android-23
-          sudo cp "$JAR_SRC" /usr/lib/android-sdk/platforms/android-23/android.jar
-          ls -lh /usr/lib/android-sdk/platforms/android-23/android.jar
+          sudo apt-get install -y aapt zipalign apksigner || true
+          sudo apt-get install -y dalvik-exchange || true
 
-      - name: Run build.sh with SDK build-tools
+          sudo mkdir -p /usr/lib/android-sdk/platforms/android-23
+          JAR_SRC=$(find "$ANDROID_HOME/platforms" -name "android.jar" | head -n 1)
+          test -f "$JAR_SRC"
+          sudo cp "$JAR_SRC" /usr/lib/android-sdk/platforms/android-23/android.jar
+
+          if ! command -v dalvik-exchange >/dev/null 2>&1; then
+            BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+            sudo tee /usr/local/bin/dalvik-exchange >/dev/null <<EOF
+#!/usr/bin/env bash
+set -e
+OUT_DIR="."
+INPUTS=()
+while [[ \$# -gt 0 ]]; do
+  case "\$1" in
+    --output)
+      OUT_DIR="\$2"
+      shift 2
+      ;;
+    --dex|--no-strict)
+      shift
+      ;;
+    *)
+      INPUTS+=("\$1")
+      shift
+      ;;
+  esac
+done
+mkdir -p "\$OUT_DIR"
+CLASSES=\$(find "\${INPUTS[@]}" -name "*.class" 2>/dev/null || true)
+if [[ -z "\$CLASSES" ]]; then
+  CLASSES=("\${INPUTS[@]}")
+fi
+"$BUILD_TOOLS/d8" --output "\$OUT_DIR" \${CLASSES[@]}
+EOF
+            sudo chmod +x /usr/local/bin/dalvik-exchange
+          fi
+
+      - name: Run build.sh
         run: |
           set -e
           cd android
