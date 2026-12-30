@@ -1,9 +1,6 @@
 name: Build ULTRON APK
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - '.github/workflows/build-apk.yml'
 
 jobs:
   build:
@@ -23,9 +20,6 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-      - name: Inspect android folder
-        run: find android -maxdepth 4 -type f | sort
-
       - name: Compile APK with aapt2, javac, d8, and apksigner
         run: |
           set -e
@@ -39,12 +33,11 @@ jobs:
 
           if [ -d android/res ]; then
             "$BT/aapt2" compile --dir android/res -o "$OUT/compiled"
-            RES_FLAGS="-I $PLAT --manifest android/AndroidManifest.xml -o $OUT/linked.apk --java $OUT/gen $(find "$OUT/compiled" -name '*.flat' | sed 's/^/-R /')"
+            FLAT_FILES=$(find "$OUT/compiled" -name '*.flat' | tr '\n' ' ')
+            "$BT/aapt2" link --auto-add-overlay -I "$PLAT" --manifest android/AndroidManifest.xml -o "$OUT/linked.apk" --java "$OUT/gen" $FLAT_FILES
           else
-            RES_FLAGS="-I $PLAT --manifest android/AndroidManifest.xml -o $OUT/linked.apk --java $OUT/gen"
+            "$BT/aapt2" link -I "$PLAT" --manifest android/AndroidManifest.xml -o "$OUT/linked.apk" --java "$OUT/gen"
           fi
-
-          "$BT/aapt2" link $RES_FLAGS
 
           JAVA_FILES=$(find android -name '*.java')
           GEN_FILES=$(find "$OUT/gen" -name '*.java' 2>/dev/null || true)
@@ -60,11 +53,26 @@ jobs:
           fi
 
           "$BT/zipalign" -p -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
-          "$BT/apksigner" sign --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --ks <(keytool -genkeypair -noprompt -keystore /dev/stdin -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000 2>/dev/null || true) --out "$OUT/ultron-debug.apk" "$OUT/aligned.apk" 2>/dev/null || cp "$OUT/aligned.apk" "$OUT/ultron-debug.apk"
+
+          keytool -genkeypair -noprompt \
+            -keystore "$OUT/debug.keystore" \
+            -storepass android -keypass android \
+            -alias androiddebugkey \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -keyalg RSA -keysize 2048 -validity 10000
+
+          "$BT/apksigner" sign \
+            --ks "$OUT/debug.keystore" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass pass:android \
+            --key-pass pass:android \
+            --out "$OUT/ultron-debug.apk" \
+            "$OUT/aligned.apk"
+
           ls -lh "$OUT/ultron-debug.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ULTRON-APK
-          path: build-out/*.apk
+          path: build-out/ultron-debug.apk
